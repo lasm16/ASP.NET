@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -18,12 +17,16 @@ namespace Pcf.ReceivingFromPartner.WebHost.Controllers
         : ControllerBase
     {
         private readonly IRepository<Preference> _preferencesRepository;
+        private readonly IRedisCacheRepository _redisCache;
 
-        public PreferencesController(IRepository<Preference> preferencesRepository)
+        public PreferencesController(
+            IRepository<Preference> preferencesRepository, 
+            IRedisCacheRepository redisCache)
         {
             _preferencesRepository = preferencesRepository;
+            _redisCache = redisCache;
         }
-        
+
         /// <summary>
         /// Получить список предпочтений
         /// </summary>
@@ -31,13 +34,21 @@ namespace Pcf.ReceivingFromPartner.WebHost.Controllers
         [HttpGet]
         public async Task<ActionResult<List<PreferenceResponse>>> GetPreferencesAsync()
         {
+            var cached = await _redisCache.GetAllAsync<List<PreferenceResponse>>();
+            if (cached != null)
+            {
+                return Ok(cached);
+            }
+
             var preferences = await _preferencesRepository.GetAllAsync();
 
-            var response = preferences.Select(x => new PreferenceResponse()
+            var response = preferences.Select(x => new PreferenceResponse
             {
                 Id = x.Id,
                 Name = x.Name
             }).ToList();
+
+            await _redisCache.SetAllAsync(response, minutes: 10);
 
             return Ok(response);
         }
